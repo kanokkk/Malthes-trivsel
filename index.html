@@ -32,7 +32,7 @@
           <div class="form-actions"><button class="primary" type="submit">Gem dagens dagbog</button><span class="status" id="status" role="status" aria-live="polite"></span></div>
         </form>
       </section>
-      <aside class="card side-card" aria-labelledby="history-title"><h2 id="history-title">Seneste dage</h2><div class="entries" id="entries" aria-live="polite"></div><div class="privacy"><strong>Fælles dagbog.</strong> Data gemmes i Supabase, så alle med adgang til siden kan læse og redigere notater. Del ikke linket offentligt, da dagbogen indeholder private oplysninger om et barn.</div></aside>
+      <aside class="card side-card" aria-labelledby="history-title"><h2 id="history-title">Alle registreringer</h2><div class="entries" id="entries" aria-live="polite"></div><div class="privacy"><strong>Fælles dagbog.</strong> Data gemmes i Supabase, så alle med adgang til siden kan læse og redigere notater. Del ikke linket offentligt, da dagbogen indeholder private oplysninger om et barn.</div></aside>
     </div>
     <p class="footer-note">En enkel dagbog til at samle observationer — ikke en vurdering eller diagnose.</p>
   </main>
@@ -69,8 +69,15 @@
         return response.status === 204 ? null : response.json();
       }
       async function loadEntries() {
-        const rows = await request(`${API_URL}?select=date,sleep,mood,home_mood,food,comment&order=date.desc`);
-        entries = Object.fromEntries(rows.map(row => [row.date, row]));
+        const allRows = [];
+        const pageSize = 1000;
+        for (let offset = 0; ; offset += pageSize) {
+          const params = new URLSearchParams({ select: 'date,sleep,mood,home_mood,food,comment', order: 'date.desc', limit: String(pageSize), offset: String(offset) });
+          const rows = await request(`${API_URL}?${params}`);
+          allRows.push(...rows);
+          if (rows.length < pageSize) break;
+        }
+        entries = Object.fromEntries(allRows.map(row => [row.date, row]));
         renderEntries();
       }
       function setRating(category, value) {
@@ -92,12 +99,12 @@
         return new Intl.DateTimeFormat('da-DK', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(year, month - 1, day));
       }
       function renderEntries() {
-        const sorted = Object.keys(entries).sort((a, b) => b.localeCompare(a)).slice(0, 14);
+        const sorted = Object.keys(entries).sort((a, b) => b.localeCompare(a));
         entriesContainer.replaceChildren();
         if (!sorted.length) {
           const empty = document.createElement('div');
           empty.className = 'empty';
-          empty.textContent = 'Her vises dagene, når I har gemt jeres første notat. Start med dagens søvn, humør og appetit.';
+          empty.textContent = 'Der er endnu ingen registreringer. Gem dagens første dagbog, så vises den her.';
           entriesContainer.append(empty);
           return;
         }
@@ -146,7 +153,7 @@
       dateInput.value = localDateString();
       dateInput.addEventListener('change', () => fillForm(dateInput.value));
       form.addEventListener('submit', async event => {
-        event.preventEvent();
+        event.preventDefault();
         if (!dateInput.value) { status.textContent = 'Vælg en dato først.'; return; }
         const missing = categories.find(category => !selected[category]);
         if (missing) {
@@ -191,10 +198,7 @@
         if (document.visibilityState !== 'visible') return;
         try {
           await loadEntries();
-          if (document.activeElement !== comment && document.activeElement !== dateInput) {
-            const currentDate = dateInput.value;
-            fillForm(currentDate);
-          }
+          if (document.activeElement !== comment && document.activeElement !== dateInput) fillForm(dateInput.value);
         } catch (error) { console.error('Supabase refresh failed:', error); }
       }, 30000);
     })();
