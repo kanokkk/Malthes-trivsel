@@ -82,94 +82,44 @@
         if (response.status === 204) return null;
         const text = await response.text(); return text ? JSON.parse(text) : null;
       }
+
+      // FIX: Supabase requires a non-null entries column in the legacy schema.
+      // Always include it on inserts and merge-updates, even for partial role saves.
       async function saveRow(row) {
-        await request(`${API_URL}?on_conflict=date`, { method:'POST', headers:{'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'}, body:JSON.stringify(row) });
+        const legacyEntries = row.entries ?? '';
+        const payload = { ...row, entries: legacyEntries };
+        await request(`${API_URL}?on_conflict=date`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal'},
+          body: JSON.stringify(payload)
+        });
       }
+
       async function loadEntries() {
         const allRows = [];
         for (let offset=0;;offset+=1000) {
-          const params = new URLSearchParams({ select:'date,sleep,home_mood,food,comment,institution_mood,institution_food,institution_comment', order:'date.desc', limit:'1000', offset:String(offset) });
+          const params = new URLSearchParams({ select:'date,sleep,home_mood,food,comment,institution_mood,institution_food,institution_comment,entries', order:'date.desc', limit:'1000', offset:String(offset) });
           const rows = await request(`${API_URL}?${params}`); allRows.push(...(rows||[]));
           if (!rows || rows.length < 1000) break;
         }
         entries = Object.fromEntries(allRows.map(row => [row.date, row])); renderEntries(); exportButton.disabled = allRows.length === 0;
       }
-      function setRating(role, category, value) {
-        const fieldset = document.querySelector(`[data-role="${role}"] [data-category="${category}"]`);
-        if (!fieldset) return;
-        fieldset.querySelectorAll('.choice').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.value === value)));
-      }
-      function sleepValue() { return document.querySelector('[data-category="sleep"] .choice[aria-pressed="true"]')?.dataset.value || ''; }
-      function setSleep(value) { document.querySelectorAll('.message-card [data-category="sleep"] .choice').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.value === value))); }
-      function updateSleepSummary(date) {
-        const value = entries[date]?.sleep;
-        const summary = value ? `${faces[value]} ${labels[value]}` : 'Der er endnu ikke registreret søvn for denne dag.';
-        document.getElementById('latest-sleep').textContent = `Seneste søvnregistrering for ${formatDate(date)}: ${summary}`;
-      }
-      function fillForm(date) {
-        const entry = entries[date] || {};
-        setSleep(entry.sleep || '');
-        institutionCategories.forEach(category => setRating('institution', category, entry[`institution_${category}`] || ''));
-        parentCategories.forEach(category => setRating('parents', category, entry[category] || ''));
-        document.getElementById('institution-comment').value = entry.institution_comment || '';
-        document.getElementById('parents-comment').value = entry.comment || '';
-        document.getElementById('institution-status').textContent = '';
-        document.getElementById('parents-status').textContent = '';
-        document.getElementById('sleep-status').textContent = '';
-        updateSleepSummary(date);
-      }
-      function formatDate(date) { if(!date)return 'den valgte dag'; const [y,m,d]=date.split('-').map(Number); return new Intl.DateTimeFormat('da-DK',{day:'numeric',month:'long',year:'numeric'}).format(new Date(y,m-1,d)); }
-      function csvCell(value) { const text=value==null?'':String(value); return '"'+text.replace(/"/g,'""')+'"'; }
-      function exportCsv() {
-        const sorted=Object.keys(entries).sort((a,b)=>b.localeCompare(a)); if(!sorted.length)return;
-        const rows=[['Dato','Rolle','Søvn','Trivsel i institutionen','Trivsel hjemme','Spisevaner','Kommentar']];
-        sorted.forEach(date=>{ const entry=entries[date];
-          rows.push([date,'Besked til institution',entry.sleep||'','','','','']);
-          rows.push([date,'Institution','',entry.institution_mood||'','',entry.institution_food||'',entry.institution_comment||'']);
-          rows.push([date,'Forældre','','',entry.home_mood||'',entry.food||'',entry.comment||'']);
-        });
-        const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
-        const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}), url=URL.createObjectURL(blob), link=document.createElement('a');
-        link.href=url;link.download='malthes-dagbog.csv';document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
-      }
-      function makeRoleSummary(entry, role) {
-        const institution=role==='institution';
-        const categories=institution?institutionCategories:parentCategories;
-        const values=categories.map(category=>institution?entry[`institution_${category}`]:entry[category]);
-        const comment=institution?entry.institution_comment:entry.comment;
-        if(!values.some(Boolean)&&!comment)return null;
-        const section=document.createElement('section');section.className=`entry-role ${role}`;
-        const title=document.createElement('div');title.className='entry-role-title';title.textContent=institution?'🔵 Institution':'🟢 Forældre';
-        const ratings=document.createElement('div');ratings.className='entry-ratings';
-        categories.forEach((category,index)=>{const value=values[index],item=document.createElement('span');item.textContent=`${categoryLabels[category]} ${faces[value]||'—'}`;item.title=value?labels[value]:'Ikke udfyldt';ratings.append(item);});
-        section.append(title,ratings);
-        if(comment){const note=document.createElement('div');note.className='entry-comment';note.textContent=comment;section.append(note);}return section;
-      }
-      function makeSleepSummary(entry) {
-        if(!entry.sleep)return null;
-        const section=document.createElement('section');section.className='entry-role message';
-        const title=document.createElement('div');title.className='entry-role-title';title.textContent='😴 Besked til institution';
-        const rating=document.createElement('div');rating.className='entry-ratings';
-        const item=document.createElement('span');item.textContent=`Søvn ${faces[entry.sleep]||'—'} ${labels[entry.sleep]||''}`;rating.append(item);section.append(title,rating);return section;
-      }
-      function renderEntries() {
-        const sorted=Object.keys(entries).sort((a,b)=>b.localeCompare(a));entriesContainer.replaceChildren();
-        if(!sorted.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Der er endnu ingen registreringer.';entriesContainer.append(empty);return;}
-        sorted.forEach(date=>{const entry=entries[date],card=document.createElement('article');card.className='entry';const top=document.createElement('div');top.className='entry-top';const dateLabel=document.createElement('span');dateLabel.className='entry-date';dateLabel.textContent=formatDate(date);const edit=document.createElement('button');edit.className='entry-edit';edit.type='button';edit.textContent='Redigér';edit.addEventListener('click',()=>{dateInput.value=date;fillForm(date);document.getElementById('form-title').scrollIntoView({behavior:'smooth',block:'start'});});top.append(dateLabel,edit);card.append(top);const sleep=makeSleepSummary(entry),institution=makeRoleSummary(entry,'institution'),parents=makeRoleSummary(entry,'parents');if(sleep)card.append(sleep);if(institution)card.append(institution);if(parents)card.append(parents);entriesContainer.append(card);});
-      }
-      function selectedValues(role) { const panel=document.querySelector(`[data-role="${role}"]`),categories=role==='institution'?institutionCategories:parentCategories,values={};categories.forEach(category=>values[category]=panel.querySelector(`[data-category="${category}"] .choice[aria-pressed="true"]`)?.dataset.value||'');return values; }
+      function setRating(role, category, value) { const fieldset=document.querySelector(`[data-role="${role}"] [data-category="${category}"]`);if(!fieldset)return;fieldset.querySelectorAll('.choice').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.value===value))); }
+      function sleepValue(){return document.querySelector('[data-category="sleep"] .choice[aria-pressed="true"]')?.dataset.value||'';} 
+      function setSleep(value){document.querySelectorAll('.message-card [data-category="sleep"] .choice').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.value===value)));}
+      function updateSleepSummary(date){const value=entries[date]?.sleep;const summary=value?`${faces[value]} ${labels[value]}`:'Der er endnu ikke registreret søvn for denne dag.';document.getElementById('latest-sleep').textContent=`Seneste søvnregistrering for ${formatDate(date)}: ${summary}`;}
+      function fillForm(date){const entry=entries[date]||{};setSleep(entry.sleep||'');institutionCategories.forEach(category=>setRating('institution',category,entry[`institution_${category}`]||''));parentCategories.forEach(category=>setRating('parents',category,entry[category]||''));document.getElementById('institution-comment').value=entry.institution_comment||'';document.getElementById('parents-comment').value=entry.comment||'';document.getElementById('institution-status').textContent='';document.getElementById('parents-status').textContent='';document.getElementById('sleep-status').textContent='';updateSleepSummary(date);}
+      function formatDate(date){if(!date)return 'den valgte dag';const[y,m,d]=date.split('-').map(Number);return new Intl.DateTimeFormat('da-DK',{day:'numeric',month:'long',year:'numeric'}).format(new Date(y,m-1,d));}
+      function csvCell(value){const text=value==null?'':String(value);return '"'+text.replace(/"/g,'""')+'"';}
+      function exportCsv(){const sorted=Object.keys(entries).sort((a,b)=>b.localeCompare(a));if(!sorted.length)return;const rows=[['Dato','Rolle','Søvn','Trivsel i institutionen','Trivsel hjemme','Spisevaner','Kommentar']];sorted.forEach(date=>{const entry=entries[date];rows.push([date,'Besked til institution',entry.sleep||'','','','','']);rows.push([date,'Institution','',entry.institution_mood||'','',entry.institution_food||'',entry.institution_comment||'']);rows.push([date,'Forældre','','',entry.home_mood||'',entry.food||'',entry.comment||'']);});const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='malthes-dagbog.csv';document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);}
+      function makeRoleSummary(entry,role){const institution=role==='institution';const categories=institution?institutionCategories:parentCategories;const values=categories.map(category=>institution?entry[`institution_${category}`]:entry[category]);const comment=institution?entry.institution_comment:entry.comment;if(!values.some(Boolean)&&!comment)return null;const section=document.createElement('section');section.className=`entry-role ${role}`;const title=document.createElement('div');title.className='entry-role-title';title.textContent=institution?'🔵 Institution':'🟢 Forældre';const ratings=document.createElement('div');ratings.className='entry-ratings';categories.forEach((category,index)=>{const value=values[index],item=document.createElement('span');item.textContent=`${categoryLabels[category]} ${faces[value]||'—'} ${labels[value]||''}`;item.title=value?labels[value]:'Ikke udfyldt';ratings.append(item);});section.append(title,ratings);if(comment){const note=document.createElement('div');note.className='entry-comment';note.textContent=comment;section.append(note);}return section;}
+      function makeSleepSummary(entry){if(!entry.sleep)return null;const section=document.createElement('section');section.className='entry-role message';const title=document.createElement('div');title.className='entry-role-title';title.textContent='😴 Besked til institution';const rating=document.createElement('div');rating.className='entry-ratings';const item=document.createElement('span');item.textContent=`Søvn ${faces[entry.sleep]||'—'} ${labels[entry.sleep]||''}`;rating.append(item);section.append(title,rating);return section;}
+      function renderEntries(){const sorted=Object.keys(entries).sort((a,b)=>b.localeCompare(a));entriesContainer.replaceChildren();if(!sorted.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Der er endnu ingen registreringer.';entriesContainer.append(empty);return;}sorted.forEach(date=>{const entry=entries[date],card=document.createElement('article');card.className='entry';const top=document.createElement('div');top.className='entry-top';const dateLabel=document.createElement('span');dateLabel.className='entry-date';dateLabel.textContent=formatDate(date);const edit=document.createElement('button');edit.className='entry-edit';edit.type='button';edit.textContent='Redigér';edit.addEventListener('click',()=>{dateInput.value=date;fillForm(date);document.getElementById('form-title').scrollIntoView({behavior:'smooth',block:'start'});});top.append(dateLabel,edit);card.append(top);const sleep=makeSleepSummary(entry),institution=makeRoleSummary(entry,'institution'),parents=makeRoleSummary(entry,'parents');if(sleep)card.append(sleep);if(institution)card.append(institution);if(parents)card.append(parents);entriesContainer.append(card);});}
+      function selectedValues(role){const panel=document.querySelector(`[data-role="${role}"]`),categories=role==='institution'?institutionCategories:parentCategories,values={};categories.forEach(category=>values[category]=panel.querySelector(`[data-category="${category}"] .choice[aria-pressed="true"]`)?.dataset.value||'');return values;}
       document.querySelectorAll('.message-card .choices .choice').forEach(button=>button.addEventListener('click',()=>setSleep(button.dataset.value)));
       form.querySelectorAll('.choices .choice').forEach(button=>button.addEventListener('click',()=>{const panel=button.closest('[data-role]');setRating(panel.dataset.role,button.closest('fieldset').dataset.category,button.dataset.value);}));
       exportButton.addEventListener('click',exportCsv);dateInput.value=localDateString();dateInput.addEventListener('change',()=>fillForm(dateInput.value));
-      saveSleepButton.addEventListener('click',async()=>{
-        const status=document.getElementById('sleep-status'),value=sleepValue();
-        if(!dateInput.value){status.textContent='Vælg en dato først.';return;}
-        if(!value){status.textContent='Vælg en søvnvurdering først.';return;}
-        saveSleepButton.disabled=true;status.textContent='Gemmer søvnregistrering…';
-        try{await saveRow({date:dateInput.value,sleep:value});await loadEntries();setSleep(entries[dateInput.value]?.sleep||'');updateSleepSummary(dateInput.value);status.textContent='Søvnregistreringen er gemt.';}
-        catch(error){console.error(error);status.textContent=`Kunne ikke gemme søvnregistreringen: ${error.message}`;}
-        finally{saveSleepButton.disabled=false;}
-      });
+      saveSleepButton.addEventListener('click',async()=>{const status=document.getElementById('sleep-status'),value=sleepValue();if(!dateInput.value){status.textContent='Vælg en dato først.';return;}if(!value){status.textContent='Vælg en søvnvurdering først.';return;}saveSleepButton.disabled=true;status.textContent='Gemmer søvnregistrering…';try{await saveRow({date:dateInput.value,sleep:value});await loadEntries();setSleep(entries[dateInput.value]?.sleep||'');updateSleepSummary(dateInput.value);status.textContent='Søvnregistreringen er gemt.';}catch(error){console.error(error);status.textContent=`Kunne ikke gemme søvnregistreringen: ${error.message}`;}finally{saveSleepButton.disabled=false;}});
       form.addEventListener('submit',async event=>{event.preventDefault();const role=event.submitter?.dataset.saveRole;if(!role||saving)return;const status=document.getElementById(`${role}-status`),saveButton=form.querySelector(`[data-save-role="${role}"]`),categories=role==='institution'?institutionCategories:parentCategories;if(!dateInput.value){status.textContent='Vælg en dato først.';return;}const values=selectedValues(role),missing=categories.find(category=>!values[category]);if(missing){status.textContent=`Vælg en vurdering af ${categoryLabels[missing].toLowerCase()}.`;document.querySelector(`[data-role="${role}"] [data-category="${missing}"]`).scrollIntoView({behavior:'smooth',block:'center'});return;}const row={date:dateInput.value};if(role==='institution')categories.forEach(category=>row[`institution_${category}`]=values[category]);else categories.forEach(category=>row[category]=values[category]);row[role==='institution'?'institution_comment':'comment']=document.getElementById(role==='institution'?'institution-comment':'parents-comment').value.trim();saveButton.disabled=true;saving=true;status.textContent='Gemmer…';try{await saveRow(row);await loadEntries();fillForm(dateInput.value);status.textContent=role==='institution'?'Institutionens del er gemt.':'Forældrenes del er gemt.';}catch(error){console.error(error);status.textContent=`Kunne ikke gemme: ${error.message}`;}finally{saveButton.disabled=false;saving=false;}});
       (async()=>{entriesContainer.innerHTML='<div class="empty">Henter dagbogen…</div>';try{await loadEntries();fillForm(dateInput.value);}catch(error){console.error(error);entriesContainer.innerHTML='<div class="empty">Kunne ikke hente dagbogen fra Supabase.</div>';document.getElementById('sleep-status').textContent=`Forbindelsesfejl: ${error.message}`;}})();
     })();
