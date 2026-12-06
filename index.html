@@ -62,11 +62,12 @@
       async function request(url, options = {}) {
         const response = await fetch(url, { ...options, headers: headers(options.headers || {}) });
         if (!response.ok) {
-          let detail = '';
-          try { const error = await response.json(); detail = error.message || error.details || ''; } catch {}
-          throw new Error(detail || `HTTP ${response.status}`);
+          const text = await response.text();
+          throw new Error(text || `HTTP ${response.status}`);
         }
-        return response.status === 204 ? null : response.json();
+        if (response.status === 204) return null;
+        const text = await response.text();
+        return text ? JSON.parse(text) : null;
       }
       async function loadEntries() {
         const allRows = [];
@@ -74,8 +75,8 @@
         for (let offset = 0; ; offset += pageSize) {
           const params = new URLSearchParams({ select: 'date,sleep,mood,home_mood,food,comment', order: 'date.desc', limit: String(pageSize), offset: String(offset) });
           const rows = await request(`${API_URL}?${params}`);
-          allRows.push(...rows);
-          if (rows.length < pageSize) break;
+          allRows.push(...(rows || []));
+          if (!rows || rows.length < pageSize) break;
         }
         entries = Object.fromEntries(allRows.map(row => [row.date, row]));
         renderEntries();
