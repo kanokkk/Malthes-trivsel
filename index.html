@@ -18,7 +18,7 @@
   </style>
 </head>
 <body>
-  <header class="topbar"><div class="topbar-inner"><div class="brand-mark" aria-hidden="true">🌱</div><div><div class="brand-name">Malthes dagbog</div><div class="brand-caption">Små noter om store dage</div></div></header>
+  <header class="topbar"><div class="topbar-inner"><div class="brand-mark" aria-hidden="true">🌱</div><div><div class="brand-name">Malthes dagbog</div><div class="brand-caption">Små noter om store dage</div></div></div></header>
   <main>
     <section class="intro" aria-labelledby="page-title"><div class="eyebrow">En rolig lille oversigt</div><h1 id="page-title">Hvordan har dagen været?</h1><p>Institution og forældre kan hver især registrere deres oplevelse af dagen. Vurderingerne gemmes samlet på samme dato, men holdes adskilt og vises med hver sin farve.</p></section>
     <div class="layout">
@@ -28,7 +28,6 @@
           <section class="role-panel institution" data-role="institution" aria-labelledby="institution-title">
             <div class="role-heading"><span class="role-dot" aria-hidden="true"></span><h3 id="institution-title">Institution</h3></div><p class="role-help">Institutionens vurderinger vises med blå markering.</p>
             <fieldset data-category="mood"><legend>🧸 Trivsel og humør i institutionen</legend><div class="choices" role="group" aria-label="Institutionens vurdering af trivsel"><button class="choice" type="button" data-value="good" aria-pressed="false"><span class="face">😊</span><span class="rating-label">God</span></button><button class="choice" type="button" data-value="medium" aria-pressed="false"><span class="face">😐</span><span class="rating-label">Middel</span></button><button class="choice" type="button" data-value="bad" aria-pressed="false"><span class="face">😟</span><span class="rating-label">Dårlig</span></button></div></fieldset>
-            <fieldset data-category="home_mood"><legend>🏠 Trivsel og humør hjemme</legend><div class="choices" role="group" aria-label="Institutionens vurdering af trivsel hjemme"><button class="choice" type="button" data-value="good" aria-pressed="false"><span class="face">😊</span><span class="rating-label">God</span></button><button class="choice" type="button" data-value="medium" aria-pressed="false"><span class="face">😐</span><span class="rating-label">Middel</span></button><button class="choice" type="button" data-value="bad" aria-pressed="false"><span class="face">😟</span><span class="rating-label">Dårlig</span></button></div></fieldset>
             <fieldset data-category="food"><legend>🍽️ Spisevaner</legend><div class="choices" role="group" aria-label="Institutionens vurdering af spisevaner"><button class="choice" type="button" data-value="good" aria-pressed="false"><span class="face">😊</span><span class="rating-label">God</span></button><button class="choice" type="button" data-value="medium" aria-pressed="false"><span class="face">😐</span><span class="rating-label">Middel</span></button><button class="choice" type="button" data-value="bad" aria-pressed="false"><span class="face">😟</span><span class="rating-label">Dårlig</span></button></div></fieldset>
             <label class="comment-label" for="institution-comment">Kommentar <span style="color:var(--muted);font-weight:500">(valgfri)</span></label><textarea id="institution-comment" maxlength="1000" placeholder="Institutionens kommentar"></textarea>
             <div class="form-actions"><button class="primary" type="submit" data-save-role="institution">Gem institutionens del</button><span class="status" id="institution-status" role="status" aria-live="polite"></span></div>
@@ -56,7 +55,7 @@
       const SUPABASE_URL = 'https://ovyqjpjsoplmnsdhaycn.supabase.co';
       const SUPABASE_KEY = 'sb_publishable_mVCkpOS37-6vD6u5nJgv_w_sC4SwvGd';
       const API_URL = `${SUPABASE_URL}/rest/v1/entries`;
-      const institutionCategories = ['mood', 'home_mood', 'food'];
+      const institutionCategories = ['mood', 'food'];
       const parentCategories = ['sleep', 'mood', 'home_mood', 'food'];
       const categoryLabels = { sleep: 'Søvn', mood: 'Trivsel i institutionen', home_mood: 'Trivsel hjemme', food: 'Spisevaner' };
       const labels = { good: 'God', medium: 'Middel', bad: 'Dårlig' };
@@ -79,7 +78,7 @@
       async function loadEntries() {
         const allRows = [];
         for (let offset=0;;offset+=1000) {
-          const params = new URLSearchParams({ select: 'date,sleep,mood,home_mood,food,comment,institution_mood,institution_home_mood,institution_food,institution_comment', order: 'date.desc', limit: '1000', offset: String(offset) });
+          const params = new URLSearchParams({ select: 'date,sleep,mood,home_mood,food,comment,institution_mood,institution_food,institution_comment', order: 'date.desc', limit: '1000', offset: String(offset) });
           const rows = await request(`${API_URL}?${params}`); allRows.push(...(rows||[]));
           if (!rows || rows.length < 1000) break;
         }
@@ -105,7 +104,7 @@
         const sorted=Object.keys(entries).sort((a,b)=>b.localeCompare(a)); if(!sorted.length)return;
         const rows=[['Dato','Rolle','Søvn','Trivsel i institutionen','Trivsel hjemme','Spisevaner','Kommentar']];
         sorted.forEach(date=>{ const entry=entries[date];
-          rows.push([date,'Institution','',''+(entry.institution_mood||''),entry.institution_home_mood||'',entry.institution_food||'',entry.institution_comment||'']);
+          rows.push([date,'Institution','',''+(entry.institution_mood||''),'',entry.institution_food||'',entry.institution_comment||'']);
           rows.push([date,'Forældre',entry.sleep||'',entry.mood||'',entry.home_mood||'',entry.food||'',entry.comment||'']);
         });
         const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
